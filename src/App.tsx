@@ -302,7 +302,11 @@ function App() {
 
         <main>
           {activeNav === "News Feed" && (
-            <RollingFeed query={searchQuery} />
+            <RollingFeed
+              query={searchQuery}
+              profileInterests={interestLoadError ? null : selectedInterests}
+              profileLoading={loadingInterests}
+            />
           )}
           {activeNav === "Opportunities" && (
             <Feed

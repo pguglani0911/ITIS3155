@@ -9,6 +9,9 @@ import express, {
 } from "express"
 
 import { prisma } from "./db.js"
+import { createNewsRouter, type NewsStore } from "./news.js"
+import { interests as knownInterests, type Interest } from "../src/data.ts"
+import { safeNewsUrl, type NewsItem, newsSources } from "../src/news.ts"
 import {
   createProfileInterestsRouter,
   type ProfileInterestStore,
@@ -68,6 +71,59 @@ const profileInterestStore: ProfileInterestStore = {
     return true
   },
 }
+
+const summaryLimit = 180
+
+function summarize(summary: string | null, body: string) {
+  const text = (summary ?? body).trim()
+
+  return text.length <= summaryLimit
+    ? text
+    : `${text.slice(0, summaryLimit - 1).trimEnd()}…`
+}
+
+const newsStore: NewsStore = {
+  listNews: async ({ interests, limit }) => {
+    const rows = await prisma.newsPost.findMany({
+      where:
+        interests.length > 0
+          ? { interests: { some: { interest: { name: { in: interests } } } } }
+          : undefined,
+      orderBy: [{ postedAt: "desc" }, { id: "asc" }],
+      take: limit,
+      include: { interests: { include: { interest: true } } },
+    })
+
+    return rows.flatMap((row): NewsItem[] => {
+      // Skip rows that would break the client contract instead of failing the whole feed.
+      if (!(newsSources as readonly string[]).includes(row.source)) return []
+
+      return [
+        {
+          id: row.id,
+          source: row.source as NewsItem["source"],
+          author: row.authorName,
+          byline: row.byline,
+          initials: row.initials,
+          publishedAt: row.postedAt.toISOString(),
+          title: row.title,
+          summary: summarize(row.summary, row.body),
+          url: safeNewsUrl(row.url),
+          interests: row.interests
+            .map(({ interest }) => interest.name)
+            .filter((name): name is Interest =>
+              (knownInterests as readonly string[]).includes(name),
+            ),
+          reactions: row.reactions,
+          rating: row.rating,
+          callout: row.callout,
+        },
+      ]
+    })
+  },
+}
+
+app.use("/api/news", createNewsRouter(newsStore))
 
 app.use(
   "/api/profile/interests",

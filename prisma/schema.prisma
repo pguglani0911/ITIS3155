@@ -207,7 +207,11 @@ model NewsPost {
   companyId    String?            @map("company_id")
   postedAt     DateTime           @default(now()) @map("posted_at")
   title        String
+  // Short card text for the news feed; falls back to a trimmed body when null.
+  summary      String?
   body         String
+  // Link to the full article or source. Unique so ingestion jobs can upsert by URL.
+  url          String?            @unique
   callout      String?
   reactions    Int                @default(0)
   rating       Int?

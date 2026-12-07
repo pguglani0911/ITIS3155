@@ -6,6 +6,8 @@ import { handbook, interests, posts } from "../src/data.ts"
 
 import { prisma } from "../server/db.js"
 
+import { newsFixtures } from "./news-fixtures.ts"
+
 const skillCategories: Record<string, string> = {
   python: "Programming",
 
@@ -518,63 +520,54 @@ async function seed() {
     })
   }
 
-  const helixNovaId = companyIds.get("HelixNova")
+  // Replaces the single placeholder post from the first data-model seed.
+  await prisma.newsPost.deleteMany({ where: { id: "news-demo-1" } })
 
-  if (!helixNovaId) throw new Error("Missing seeded company: HelixNova")
+  const seededAt = Date.now()
 
-  const newsPost = await prisma.newsPost.upsert({
-    where: { id: "news-demo-1" },
+  for (const fixture of newsFixtures) {
+    const companyId = fixture.company
+      ? companyIds.get(fixture.company)
+      : undefined
 
-    create: {
-      id: "news-demo-1",
+    if (fixture.company && !companyId) {
+      throw new Error(`Missing seeded company: ${fixture.company}`)
+    }
 
-      source: "Company",
+    const data = {
+      source: fixture.source,
+      authorName: fixture.authorName,
+      byline: fixture.byline,
+      initials: fixture.initials,
+      companyId: companyId ?? null,
+      postedAt: new Date(seededAt - fixture.minutesAgo * 60_000),
+      title: fixture.title,
+      summary: fixture.summary,
+      body: fixture.body,
+      url: fixture.url,
+      callout: fixture.callout ?? null,
+      reactions: fixture.reactions,
+      rating: fixture.rating ?? null,
+    }
 
-      authorName: "HelixNova",
+    const newsPost = await prisma.newsPost.upsert({
+      where: { id: fixture.id },
+      create: { id: fixture.id, ...data },
+      update: data,
+    })
 
-      byline: "Pipeline Engineering · Development sample",
+    await prisma.newsPostInterest.deleteMany({ where: { postId: newsPost.id } })
 
-      initials: "HN",
+    await prisma.newsPostInterest.createMany({
+      data: fixture.interests.map((name) => {
+        const interestId = interestIds.get(name)
 
-      companyId: helixNovaId,
+        if (!interestId) throw new Error(`Missing seeded interest: ${name}`)
 
-      title: "Sample development news post",
-
-      body: "Fictional feed content used to verify local news-post relationships.",
-
-      callout: "Development data only",
-    },
-
-    update: {
-      source: "Company",
-
-      authorName: "HelixNova",
-
-      byline: "Pipeline Engineering · Development sample",
-
-      initials: "HN",
-
-      companyId: helixNovaId,
-
-      title: "Sample development news post",
-
-      body: "Fictional feed content used to verify local news-post relationships.",
-
-      callout: "Development data only",
-    },
-  })
-
-  await prisma.newsPostInterest.deleteMany({ where: { postId: newsPost.id } })
-
-  await prisma.newsPostInterest.createMany({
-    data: ["Bioinformatics", "Data Engineering"].map((name) => {
-      const interestId = interestIds.get(name)
-
-      if (!interestId) throw new Error(`Missing seeded interest: ${name}`)
-
-      return { postId: newsPost.id, interestId }
-    }),
-  })
+        return { postId: newsPost.id, interestId }
+      }),
+    })
+  }
 
   console.log(
     `Seeded ${handbook.length} skills, ${posts.length} opportunities, and fictional development profile/news/pathway data.`,
